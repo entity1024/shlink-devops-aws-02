@@ -1,6 +1,6 @@
 # Observabilidad (Camino 2: CloudWatch nativo)
 
-Implementado en `infra/modules/observability` y cableado en `infra/envs/prod/main.tf`.
+Implementado en `infra/observability.tf` y cableado en `infra/observability.tf`.
 Recursos: dashboard `shlink-red-use`, 3 alarmas, topic SNS `shlink-alerts` (+ suscripcion email opcional) y 5 consultas guardadas de Logs Insights.
 
 ## Que se mide y de donde
@@ -32,7 +32,7 @@ No se verifico dentro del contenedor (no hay acceso); si el estudiante lo compru
 
 Referencia del budget a 30 d: 99.5% equivale a ~3.6 h de indisponibilidad total equivalente (0.5% de 720 h).
 Los valores son defaults; el estudiante debe justificar los suyos en su reporte (el trafico es muy bajo y la app es una
-redireccion con consulta a BD, por eso 99.5% y 0.5 s). Se cambian con `-var` o en `infra/envs/prod/variables.tf`.
+redireccion con consulta a BD, por eso 99.5% y 0.5 s). Se cambian con `-var` o en `infra/variables.tf`.
 Las 4xx no cuentan contra el SLO (son errores del cliente, p. ej. short URL inexistente).
 
 ## Alarmas
@@ -48,7 +48,7 @@ Todas notifican a `shlink-alerts` (ALARM y OK). Con `alert_email` vacio no hay s
 
 ## Como disparar las alertas (seguro y reversible)
 
-Variables: `ALB=$(terraform output -raw alb_dns_name)` (en `infra/envs/prod`).
+Variables: `ALB=$(terraform output -raw alb_dns_name)` (en `infra`).
 
 1. **Camino de notificacion (sin trafico, lo mas rapido)**. No toca la app:
    ```

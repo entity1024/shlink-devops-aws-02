@@ -1,5 +1,5 @@
 # =============================================================================
-# Destruccion controlada de envs/prod (NUNCA toca infra/bootstrap).
+# Destruccion controlada de infra (NUNCA toca infra/bootstrap).
 # Se lanza a mano: Actions > destruir > Run workflow, escribiendo DESTRUIR.
 # Requiere aprobacion del environment `production` (igual que el deploy).
 # Reusa el rol OIDC de deploy (vars.AWS_DEPLOY_ROLE_ARN).
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmacion:
-        description: "Escribe exactamente DESTRUIR para confirmar la destruccion de envs/prod"
+        description: "Escribe exactamente DESTRUIR para confirmar la destruccion de infra"
         required: true
         type: string
 
@@ -25,7 +25,7 @@ env:
 
 jobs:
   destruir:
-    name: Destruir envs/prod
+    name: Destruir infra
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: production
@@ -71,14 +71,14 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: gha-destroy-${{ github.run_id }}
 
-      - name: terraform init (envs/prod)
-        working-directory: infra/envs/prod
+      - name: terraform init (infra)
+        working-directory: infra
         run: terraform init
 
       # allowed_cidr ya no tiene default; no influye en el destroy, pero
       # Terraform exige un valor valido, asi que se pasa uno inerte.
-      - name: terraform destroy (envs/prod)
-        working-directory: infra/envs/prod
+      - name: terraform destroy (infra)
+        working-directory: infra
         run: terraform destroy -auto-approve -no-color -lock-timeout=10m -var="allowed_cidr=127.0.0.1/32"
 
       # Solo lectura: lista lo que siga etiquetado Project=Shlink-DevOps.

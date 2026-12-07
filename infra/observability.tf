@@ -1,24 +1,20 @@
-data "aws_region" "current" {}
-
 locals {
-  region = data.aws_region.current.region
-
   # Presupuesto de error (%) derivado del SLO de disponibilidad.
   error_budget_pct = 100 - var.slo_availability_target
 
-  alb_dims = ["LoadBalancer", var.alb_arn_suffix]
-  tg_dims  = ["TargetGroup", var.target_group_arn_suffix, "LoadBalancer", var.alb_arn_suffix]
-  ecs_dims = ["ClusterName", var.ecs_cluster_name, "ServiceName", var.ecs_service_name]
-  rds_dims = ["DBInstanceIdentifier", var.db_instance_identifier]
+  alb_dims = ["LoadBalancer", aws_lb.main.arn_suffix]
+  tg_dims  = ["TargetGroup", aws_lb_target_group.shlink.arn_suffix, "LoadBalancer", aws_lb.main.arn_suffix]
+  ecs_dims = ["ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.shlink.name]
+  rds_dims = ["DBInstanceIdentifier", aws_db_instance.main.identifier]
 
-  dashboard_name = "${var.project_name}-red-use"
+  dashboard_name = "${local.project_name}-red-use"
 }
 
 # ================================================================ SNS (alertas)
 # Sin SSE con la clave aws/sns: CloudWatch Alarms no puede publicar en un topic
 # cifrado con la clave gestionada por AWS (haria falta una CMK).
 resource "aws_sns_topic" "alerts" {
-  name = "${var.project_name}-alerts"
+  name = "${local.project_name}-alerts"
 }
 
 resource "aws_sns_topic_subscription" "email" {
@@ -35,13 +31,13 @@ resource "aws_sns_topic_subscription" "email" {
 # FILL(err,0): sin 5xx CloudWatch no publica el metric -> se trata como 0.
 # Si hay menos de alarm_min_requests peticiones en el periodo, no se evalua (0).
 resource "aws_cloudwatch_metric_alarm" "slo_availability" {
-  alarm_name        = "${var.project_name}-slo-availability-5xx-rate"
+  alarm_name        = "${local.project_name}-slo-availability-5xx-rate"
   alarm_description = "SLO disponibilidad ${var.slo_availability_target}% (ventana ${var.slo_window_days}d): la tasa de 5xx del target group supera el error budget de ${local.error_budget_pct}%."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = local.error_budget_pct
-  evaluation_periods  = var.alarm_evaluation_periods
-  datapoints_to_alarm = var.alarm_datapoints_to_alarm
+  evaluation_periods  = local.alarm_evaluation_periods
+  datapoints_to_alarm = local.alarm_datapoints_to_alarm
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
@@ -49,7 +45,7 @@ resource "aws_cloudwatch_metric_alarm" "slo_availability" {
 
   metric_query {
     id          = "rate"
-    expression  = "IF(req >= ${var.alarm_min_requests}, 100 * FILL(err, 0) / req, 0)"
+    expression  = "IF(req >= ${local.alarm_min_requests}, 100 * FILL(err, 0) / req, 0)"
     label       = "Tasa de 5xx (%)"
     return_data = true
   }
@@ -59,11 +55,11 @@ resource "aws_cloudwatch_metric_alarm" "slo_availability" {
     metric {
       namespace   = "AWS/ApplicationELB"
       metric_name = "RequestCount"
-      period      = var.alarm_period_seconds
+      period      = local.alarm_period_seconds
       stat        = "Sum"
       dimensions = {
-        LoadBalancer = var.alb_arn_suffix
-        TargetGroup  = var.target_group_arn_suffix
+        LoadBalancer = aws_lb.main.arn_suffix
+        TargetGroup  = aws_lb_target_group.shlink.arn_suffix
       }
     }
   }
@@ -73,11 +69,11 @@ resource "aws_cloudwatch_metric_alarm" "slo_availability" {
     metric {
       namespace   = "AWS/ApplicationELB"
       metric_name = "HTTPCode_Target_5XX_Count"
-      period      = var.alarm_period_seconds
+      period      = local.alarm_period_seconds
       stat        = "Sum"
       dimensions = {
-        LoadBalancer = var.alb_arn_suffix
-        TargetGroup  = var.target_group_arn_suffix
+        LoadBalancer = aws_lb.main.arn_suffix
+        TargetGroup  = aws_lb_target_group.shlink.arn_suffix
       }
     }
   }
@@ -85,22 +81,22 @@ resource "aws_cloudwatch_metric_alarm" "slo_availability" {
 
 # SLO 2 - Latencia: p95 de TargetResponseTime.
 resource "aws_cloudwatch_metric_alarm" "slo_latency" {
-  alarm_name        = "${var.project_name}-slo-latency-p95"
+  alarm_name        = "${local.project_name}-slo-latency-p95"
   alarm_description = "SLO latencia: p95 de TargetResponseTime > ${var.slo_latency_p95_seconds}s."
 
   namespace          = "AWS/ApplicationELB"
   metric_name        = "TargetResponseTime"
   extended_statistic = "p95"
-  period             = var.alarm_period_seconds
+  period             = local.alarm_period_seconds
   dimensions = {
-    LoadBalancer = var.alb_arn_suffix
-    TargetGroup  = var.target_group_arn_suffix
+    LoadBalancer = aws_lb.main.arn_suffix
+    TargetGroup  = aws_lb_target_group.shlink.arn_suffix
   }
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = var.slo_latency_p95_seconds
-  evaluation_periods  = var.alarm_evaluation_periods
-  datapoints_to_alarm = var.alarm_datapoints_to_alarm
+  evaluation_periods  = local.alarm_evaluation_periods
+  datapoints_to_alarm = local.alarm_datapoints_to_alarm
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
@@ -109,7 +105,7 @@ resource "aws_cloudwatch_metric_alarm" "slo_latency" {
 
 # Complementaria - Hosts no saludables en el target group.
 resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
-  alarm_name        = "${var.project_name}-unhealthy-hosts"
+  alarm_name        = "${local.project_name}-unhealthy-hosts"
   alarm_description = "Al menos un target no saludable en el target group (el health check /rest/health falla)."
 
   namespace   = "AWS/ApplicationELB"
@@ -117,8 +113,8 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
   statistic   = "Maximum"
   period      = 60
   dimensions = {
-    LoadBalancer = var.alb_arn_suffix
-    TargetGroup  = var.target_group_arn_suffix
+    LoadBalancer = aws_lb.main.arn_suffix
+    TargetGroup  = aws_lb_target_group.shlink.arn_suffix
   }
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -180,7 +176,7 @@ resource "aws_cloudwatch_dashboard" "main" {
           period = 300
           yAxis  = { left = { min = 0 } }
           metrics = [
-            [{ expression = "IF(req >= ${var.alarm_min_requests}, 100 * FILL(err, 0) / req, 0)", label = "Tasa 5xx (%)", id = "rate" }],
+            [{ expression = "IF(req >= ${local.alarm_min_requests}, 100 * FILL(err, 0) / req, 0)", label = "Tasa 5xx (%)", id = "rate" }],
             concat(["AWS/ApplicationELB", "RequestCount"], local.tg_dims, [{ id = "req", stat = "Sum", visible = false }]),
             concat(["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count"], local.tg_dims, [{ id = "err", stat = "Sum", visible = false }]),
           ]
@@ -284,7 +280,7 @@ resource "aws_cloudwatch_dashboard" "main" {
           title  = "Logs recientes de Shlink (Logs Insights)"
           region = local.region
           view   = "table"
-          query  = "SOURCE '${var.log_group_name}' | fields @timestamp, @logStream, @message | sort @timestamp desc | limit 50"
+          query  = "SOURCE '${aws_cloudwatch_log_group.shlink.name}' | fields @timestamp, @logStream, @message | sort @timestamp desc | limit 50"
         }
       },
     ]
@@ -300,8 +296,8 @@ locals {
 }
 
 resource "aws_cloudwatch_query_definition" "by_request_id" {
-  name            = "${var.project_name}/buscar-por-request-id"
-  log_group_names = [var.log_group_name]
+  name            = "${local.project_name}/buscar-por-request-id"
+  log_group_names = [aws_cloudwatch_log_group.shlink.name]
 
   # Sustituir REQUEST_ID_AQUI por el valor (cabecera X-Request-Id si la respuesta la trae)
   # y ajustar el rango de tiempo al de la grafica del dashboard.
@@ -314,8 +310,8 @@ resource "aws_cloudwatch_query_definition" "by_request_id" {
 }
 
 resource "aws_cloudwatch_query_definition" "errors" {
-  name            = "${var.project_name}/errores-y-warnings"
-  log_group_names = [var.log_group_name]
+  name            = "${local.project_name}/errores-y-warnings"
+  log_group_names = [aws_cloudwatch_log_group.shlink.name]
 
   query_string = <<-EOT
     fields @timestamp, @logStream, @message
@@ -326,8 +322,8 @@ resource "aws_cloudwatch_query_definition" "errors" {
 }
 
 resource "aws_cloudwatch_query_definition" "parsed_by_level" {
-  name            = "${var.project_name}/parseado-request-id-nivel"
-  log_group_names = [var.log_group_name]
+  name            = "${local.project_name}/parseado-request-id-nivel"
+  log_group_names = [aws_cloudwatch_log_group.shlink.name]
 
   query_string = <<-EOT
     fields @timestamp, @message
@@ -339,8 +335,8 @@ resource "aws_cloudwatch_query_definition" "parsed_by_level" {
 }
 
 resource "aws_cloudwatch_query_definition" "volume_over_time" {
-  name            = "${var.project_name}/volumen-por-minuto-y-nivel"
-  log_group_names = [var.log_group_name]
+  name            = "${local.project_name}/volumen-por-minuto-y-nivel"
+  log_group_names = [aws_cloudwatch_log_group.shlink.name]
 
   # Para correlacionar con el pico de RequestCount/5xx del dashboard: usar el mismo
   # rango de tiempo y comparar los intervalos de 1 minuto.
@@ -353,8 +349,8 @@ resource "aws_cloudwatch_query_definition" "volume_over_time" {
 }
 
 resource "aws_cloudwatch_query_definition" "timeline_window" {
-  name            = "${var.project_name}/linea-de-tiempo-ventana-incidente"
-  log_group_names = [var.log_group_name]
+  name            = "${local.project_name}/linea-de-tiempo-ventana-incidente"
+  log_group_names = [aws_cloudwatch_log_group.shlink.name]
 
   # Todos los eventos del rango seleccionado (el de la alarma), en orden cronologico.
   query_string = <<-EOT

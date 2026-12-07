@@ -1,6 +1,5 @@
 config {
-  # Los modulos son locales (../../modules/*) y se analizan al recorrer
-  # infra/ con --recursive; no hace falta inspeccionar llamadas a modulos.
+  # Ya no hay modulos: la configuracion vive en infra/*.tf.
   call_module_type = "none"
 }
 

@@ -68,8 +68,8 @@ jobs:
       - name: terraform fmt -check
         run: terraform fmt -check -recursive -diff infra
 
-      - name: terraform validate (envs/prod)
-        working-directory: infra/envs/prod
+      - name: terraform validate (infra)
+        working-directory: infra
         run: |
           terraform init -backend=false
           terraform validate
@@ -172,14 +172,14 @@ jobs:
           role-session-name: gha-plan-${{ github.run_id }}
 
       - name: terraform init
-        working-directory: infra/envs/prod
+        working-directory: infra
         run: terraform init
 
       # Sin -out y sin apply. Terraform enmascara los valores marcados como
       # sensitive en la salida del plan; igualmente solo se publica el texto.
       - name: terraform plan
         id: plan
-        working-directory: infra/envs/prod
+        working-directory: infra
         run: |
           set +e
           terraform plan -no-color -lock=false -detailed-exitcode > "${PLAN_FILE}" 2>&1
@@ -197,7 +197,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Terraform plan (envs/prod)"
+            echo "## Terraform plan (infra)"
             echo
             if [ -f "${PLAN_FILE}" ]; then
               grep -E '^(Plan:|No changes)' "${PLAN_FILE}" || echo "Sin resumen (ver si el plan fallo)."
@@ -226,7 +226,7 @@ jobs:
       cancel-in-progress: false
     defaults:
       run:
-        working-directory: infra/envs/prod
+        working-directory: infra
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -284,8 +284,8 @@ jobs:
       - name: Apply dirigido del ECR (repositorio + lifecycle policy)
         run: |
           terraform apply -auto-approve -lock-timeout=10m \
-            -target=module.compute.aws_ecr_repository.shlink \
-            -target=module.compute.aws_ecr_lifecycle_policy.shlink
+            -target=aws_ecr_repository.shlink \
+            -target=aws_ecr_lifecycle_policy.shlink
 
       # (b) Replicar la imagen oficial pinneada al ECR.
       - name: Login en ECR
@@ -363,7 +363,7 @@ jobs:
       - name: Resumen del plan
         run: |
           {
-            echo "## Terraform plan aplicado (envs/prod)"
+            echo "## Terraform plan aplicado (infra)"
             echo '```'
             terraform show -no-color tfplan | head -c 60000
             echo
